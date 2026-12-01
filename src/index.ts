@@ -28,7 +28,11 @@ export type {
 	ToMinorUnitsOptions,
 } from "./Decimal.js";
 export { Decimal } from "./Decimal.js";
-export * as errors from "./errors.js";
+
+// Not `export * as errors from`: React Native's Babel preset (what Metro runs
+// over node_modules) does not transform an export namespace, and the bundle fails.
+import * as errors from "./errors.js";
+
 export type {
 	MoneyFormatOptions,
 	MoneyOptions,
@@ -36,6 +40,7 @@ export type {
 } from "./Money.js";
 export { Money, money } from "./Money.js";
 export { isNativeAvailable } from "./native.js";
+export { errors };
 
 import { bulk as bulkFn } from "./bulk.js";
 import { defaultPrecision, defaultRoundMode } from "./context.js";

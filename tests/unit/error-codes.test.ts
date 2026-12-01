@@ -6,6 +6,7 @@
  * its own messages).
  */
 import { Exception } from "@c9up/flare";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { decimalAtlasAdapter, decimalColumn } from "../../src/atlas.js";
 import {
@@ -182,5 +183,18 @@ describe("atom > error codes", () => {
 			status: 500,
 			message: "Atom.avg requires at least one value",
 		});
+	});
+});
+
+describe("errors export", () => {
+	it("is exported without an export namespace, which Metro's Babel preset does not compile", () => {
+		// From the package root, where vitest runs: Vite rewrites
+		// `new URL(…, import.meta.url)` into an asset URL.
+		const sources = ts.sys.readDirectory(ts.sys.resolvePath("src"), [".ts"]);
+		expect(sources.length).toBeGreaterThan(0);
+		const offenders = sources.filter((file) =>
+			/^\s*export\s*\*\s*as\s/m.test(ts.sys.readFile(file) ?? ""),
+		);
+		expect(offenders).toEqual([]);
 	});
 });
