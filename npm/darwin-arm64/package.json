@@ -1,6 +1,6 @@
 {
   "name": "@c9up/atom-darwin-arm64",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "description": "The darwin-arm64 native engine of @c9up/atom, installed by it as an optional dependency.",
   "os": [
     "darwin"

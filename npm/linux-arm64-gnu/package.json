@@ -1,6 +1,6 @@
 {
   "name": "@c9up/atom-linux-arm64-gnu",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "description": "The linux-arm64-gnu native engine of @c9up/atom, installed by it as an optional dependency.",
   "os": [
     "linux"

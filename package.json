@@ -1,6 +1,6 @@
 {
   "name": "@c9up/atom",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "description": "Atom — exact decimal arithmetic for the Ream ecosystem (TypeScript + Rust N-API)",
   "license": "MIT",
   "type": "module",
@@ -64,11 +64,11 @@
     "@c9up/flare": "^0.1.0"
   },
   "optionalDependencies": {
-    "@c9up/atom-linux-x64-gnu": "0.1.17",
-    "@c9up/atom-linux-arm64-gnu": "0.1.17",
-    "@c9up/atom-darwin-x64": "0.1.17",
-    "@c9up/atom-darwin-arm64": "0.1.17",
-    "@c9up/atom-win32-x64-msvc": "0.1.17"
+    "@c9up/atom-linux-x64-gnu": "0.1.18",
+    "@c9up/atom-linux-arm64-gnu": "0.1.18",
+    "@c9up/atom-darwin-x64": "0.1.18",
+    "@c9up/atom-darwin-arm64": "0.1.18",
+    "@c9up/atom-win32-x64-msvc": "0.1.18"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.8",
