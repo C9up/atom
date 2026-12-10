@@ -1,14 +1,14 @@
 /**
- * The engine on a phone (src/native.rn.ts): the JSI module found through React
- * Native's own lookup, exposed as native.ts exposes the N-API binding, and
- * `Bulk#runAsync` handing a plan to the module's worker thread.
+ * The engine on a phone (src/native.rn.ts): the JSI functions the app's
+ * library installs as `__atom`, exposed as native.ts exposes the N-API
+ * binding, and `Bulk#runAsync` handing a plan to their worker thread.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as napi from "../../src/native.js";
 
 const engine = napi.nativeAtom();
 
-/** The JSI module, played by the N-API binding — what NativeAtom.cpp calls into. */
+/** The JSI functions, played by the N-API binding: what atom_jsi.cpp calls into. */
 function jsiModule(worker: string[]) {
 	return {
 		add: engine.add,
@@ -33,15 +33,14 @@ function jsiModule(worker: string[]) {
 	};
 }
 
-async function loadRn(proxy: unknown) {
+async function loadRn(atom: unknown) {
 	vi.resetModules();
-	Reflect.set(globalThis, "__turboModuleProxy", proxy);
+	Reflect.set(globalThis, "__atom", atom);
 	return import("../../src/native.rn.js");
 }
 
 afterEach(() => {
-	Reflect.deleteProperty(globalThis, "__turboModuleProxy");
-	Reflect.deleteProperty(globalThis, "nativeModuleProxy");
+	Reflect.deleteProperty(globalThis, "__atom");
 	vi.resetModules();
 });
 
@@ -51,13 +50,8 @@ describe("atom on a phone", () => {
 		expect(Object.keys(rn).sort()).toEqual(Object.keys(napi).sort());
 	});
 
-	it("uses the JSI module React Native's proxy hands back, with N-API's results", async () => {
-		const asked: string[] = [];
-		const rn = await loadRn((name: string) => {
-			asked.push(name);
-			return jsiModule([]);
-		});
-		expect(asked).toEqual(["NativeAtom"]);
+	it("uses the functions the app installed, with N-API's results", async () => {
+		const rn = await loadRn(jsiModule([]));
 		expect(rn.isNativeAvailable()).toBe(true);
 		const native = rn.nativeAtom();
 		expect(native.add("0.1", "0.2")).toBe(engine.add("0.1", "0.2"));
@@ -69,7 +63,7 @@ describe("atom on a phone", () => {
 	});
 
 	it("hands every operation to the module, as N-API answers it", async () => {
-		const rn = await loadRn(() => jsiModule([]));
+		const rn = await loadRn(jsiModule([]));
 		const native = rn.nativeAtom();
 		expect(native.sub("0.3", "0.1")).toBe(engine.sub("0.3", "0.1"));
 		expect(native.mul("1.5", "-2")).toBe(engine.mul("1.5", "-2"));
@@ -84,7 +78,7 @@ describe("atom on a phone", () => {
 	});
 
 	it("lets a test stand in for the module, or take it away", async () => {
-		const rn = await loadRn(() => jsiModule([]));
+		const rn = await loadRn(jsiModule([]));
 		rn.__overrideNativeForTesting(null);
 		expect(rn.isNativeAvailable()).toBe(false);
 		expect(rn.tryNativeAtom()).toBeUndefined();
@@ -97,29 +91,21 @@ describe("atom on a phone", () => {
 		expect(rn.tryNativeAtomAsync()).toBeDefined();
 	});
 
-	it("finds the module through nativeModuleProxy, as a bridgeless app has only that", async () => {
-		vi.resetModules();
-		Reflect.set(globalThis, "nativeModuleProxy", { NativeAtom: jsiModule([]) });
-		const rn = await import("../../src/native.rn.js");
-		expect(rn.isNativeAvailable()).toBe(true);
-		expect(rn.nativeAtom().mul("1.5", "2")).toBe(engine.mul("1.5", "2"));
-	});
-
 	it("falls back to the TypeScript engine when the module is not linked", async () => {
-		const rn = await loadRn(() => null);
+		const rn = await loadRn({ add: () => "0" });
 		expect(rn.isNativeAvailable()).toBe(false);
 		expect(rn.tryNativeAtom()).toBeUndefined();
 		expect(() => rn.nativeAtom()).toThrow(
 			expect.objectContaining({ code: "E_ATOM_ENGINE_NOT_FOUND" }),
 		);
-		const noProxy = await loadRn(undefined);
-		expect(noProxy.tryNativeAtom()).toBeUndefined();
+		const none = await loadRn(undefined);
+		expect(none.tryNativeAtom()).toBeUndefined();
 	});
 
 	it("runs a bulk plan on the module's worker thread, with run()'s results", async () => {
 		const worker: string[] = [];
 		vi.resetModules();
-		Reflect.set(globalThis, "__turboModuleProxy", () => jsiModule(worker));
+		Reflect.set(globalThis, "__atom", jsiModule(worker));
 		vi.doMock("../../src/native.js", () => import("../../src/native.rn.js"));
 		const { Bulk } = await import("../../src/bulk.js");
 		const plan = () => {

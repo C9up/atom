@@ -142,12 +142,13 @@ that: on a phone, the JSI module computes the plan on a worker thread.
 
 ## On a phone
 
-atom loads in a React Native app (Hermes) through its JSI module: a C ABI crate
-over the Rust engine (`crates/atom-ffi`) and a C++ TurboModule
-(`android/src/main/cpp/NativeAtom.cpp`), declared in `reamNative` so
-`ream android:*` builds and links them. React Native's bundler takes
-`native.rn` in place of `native` (the `react-native` field). Without the
-module, the TypeScript engine answers, as everywhere else.
+atom loads in an orbit app (Hermes) through JSI functions: a C ABI crate over
+the Rust engine (`crates/atom-ffi`) and a C++ installer
+(`android/src/main/cpp/atom_jsi.cpp`) that puts them on `globalThis.__atom`,
+declared in `reamNative` so `ream android:*` builds, links and installs them.
+ream's phone bundler takes `native.rn` in place of `native` (the
+`react-native` field). Without the functions, the TypeScript engine answers,
+as everywhere else.
 
 ## Atlas
 

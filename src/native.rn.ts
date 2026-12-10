@@ -1,20 +1,21 @@
 /**
- * The engine on a phone: atom's Rust engine through its JSI module
- * (android/src/main/cpp/NativeAtom.cpp, specs/NativeAtom.ts), which
- * `ream android:*` links into the app from atom's `reamNative` declaration.
+ * The engine on a phone: atom's Rust engine through its JSI functions
+ * (android/src/main/cpp/atom_jsi.cpp), which `ream android:*` links into the
+ * app from atom's `reamNative` declaration and installs as `__atom` before
+ * the bundle runs.
  *
- * React Native's bundler takes this file in place of native.ts (the
+ * ream's phone bundler takes this file in place of native.ts (the
  * `react-native` field of package.json): no top-level await and no `node:`
- * import, which Hermes cannot load. Without the module (an app that did not
- * link it, Expo Go), the Decimal facade falls back to the TypeScript engine,
- * as everywhere else. It exports what native.ts exports.
+ * import, which Hermes cannot load. Without the functions (an app that did
+ * not link them), the Decimal facade falls back to the TypeScript engine, as
+ * everywhere else. It exports what native.ts exports.
  */
 import { E_ATOM_ENGINE_NOT_FOUND, E_ATOM_NAPI_DISABLED } from "./errors.js";
 import type { NativeAtom, NativeAtomAsync } from "./native.js";
 
 export type { NativeAtom, NativeAtomAsync } from "./native.js";
 
-/** The JSI module, as specs/NativeAtom.ts declares it. */
+/** The JSI functions, as atom_jsi.cpp defines them. */
 interface JsiAtom {
 	add(a: string, b: string): string;
 	sub(a: string, b: string): string;
@@ -57,23 +58,10 @@ function isJsiAtom(value: unknown): value is JsiAtom {
 	);
 }
 
-/**
- * NativeAtom, by React Native's own lookup (TurboModuleRegistry's): the
- * TurboModule proxy, then `nativeModuleProxy` — the only one a bridgeless
- * app (the default since 0.76) installs.
- */
+/** The functions the app's library installed, if it linked atom. */
 function lookup(): JsiAtom | undefined {
-	const proxy: unknown = Reflect.get(globalThis, "__turboModuleProxy");
-	if (typeof proxy === "function") {
-		const module: unknown = Reflect.apply(proxy, undefined, ["NativeAtom"]);
-		if (isJsiAtom(module)) return module;
-	}
-	const modules: unknown = Reflect.get(globalThis, "nativeModuleProxy");
-	if (typeof modules === "object" && modules !== null) {
-		const module: unknown = Reflect.get(modules, "NativeAtom");
-		if (isJsiAtom(module)) return module;
-	}
-	return undefined;
+	const atom: unknown = Reflect.get(globalThis, "__atom");
+	return isJsiAtom(atom) ? atom : undefined;
 }
 
 const jsi = lookup();
@@ -123,8 +111,8 @@ export function nativeAtom(): NativeAtom {
 	if (!native) {
 		throw new E_ATOM_ENGINE_NOT_FOUND([
 			"Decimal engine not available.\n" +
-				"  Environment: React Native\n" +
-				"  Reason: the NativeAtom JSI module is not linked into the app\n" +
+				"  Environment: phone (Hermes)\n" +
+				"  Reason: atom's JSI functions are not linked into the app\n" +
 				"  Fix: build the app with `ream android:*`, which links it from atom's reamNative",
 		]);
 	}

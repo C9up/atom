@@ -57,8 +57,7 @@
     "crates/atom-ffi/src",
     "crates/atom-engine-napi/build.rs",
     "android/atom.cmake",
-    "android/src",
-    "specs"
+    "android/src"
   ],
   "dependencies": {
     "@c9up/flare": "^0.1.0"
@@ -101,7 +100,6 @@
     "url": "git+https://github.com/C9up/atom.git"
   },
   "reamNative": {
-    "specs": "specs",
     "rust": [
       {
         "manifest": "crates/atom-ffi/Cargo.toml",
@@ -113,10 +111,10 @@
         "file": "android/atom.cmake",
         "link": "atom_link"
       },
-      "cxxModules": [
+      "jsi": [
         {
-          "name": "NativeAtom",
-          "header": "NativeAtom.h"
+          "header": "atom_jsi.h",
+          "install": "atom::install"
         }
       ]
     }

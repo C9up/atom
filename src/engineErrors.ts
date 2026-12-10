@@ -30,7 +30,7 @@ type Raise = (message: string, options: ErrorOptions) => Exception;
 
 /**
  * Every code the engine refuses under, from `crates/atom-engine` and the
- * phone's JSI module (`android/src/main/cpp/NativeAtom.cpp`).
+ * phone's JSI functions (`android/src/main/cpp/atom_jsi.cpp`).
  */
 const ENGINE_ERRORS = new Map<string, Raise>([
 	["E_ATOM_DIVISION_BY_ZERO", (_m, o) => new E_ATOM_DIVISION_BY_ZERO([], o)],
