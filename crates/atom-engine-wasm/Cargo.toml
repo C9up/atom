@@ -2,6 +2,7 @@
 name = "atom-engine-wasm"
 version = "0.1.4"
 edition = "2021"
+license = "MIT"
 description = "WASM bindings for the Atom decimal engine"
 
 [lib]
