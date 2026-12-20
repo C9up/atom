@@ -232,3 +232,15 @@ function assertContextBound(
 		throw new E_ATOM_INVALID_CONTEXT([name, value]);
 	}
 }
+
+/**
+ * Whether the bounds in force leave room for the number fast path of
+ * `Decimal`: values of up to 15 digits, and the 30 fractional digits that two
+ * of them can reach in a product. Under tighter bounds the fast path steps
+ * aside and the checked path decides, so a bound is never read looser than it
+ * was set.
+ */
+export function smallDecimalsAllowed(): boolean {
+	const context = currentContext();
+	return context.maxScale >= 31 && context.maxDigits >= 16;
+}

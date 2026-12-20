@@ -3,6 +3,7 @@ import {
 	defaultPrecision,
 	defaultQuantizeMode,
 	defaultRoundMode,
+	smallDecimalsAllowed,
 } from "./context.js";
 import { fromEngine } from "./engineErrors.js";
 import {
@@ -44,6 +45,7 @@ import {
 	sumTs,
 } from "./math.js";
 import { tryNativeAtom } from "./native.js";
+import * as fast from "./small.js";
 
 export type DecimalInput = string | number | bigint | Decimal;
 export type { RoundMode };
@@ -114,20 +116,92 @@ export { MAX_SCALE };
 /** The largest exponent, either sign, that {@link Decimal.pow} takes. */
 export const MAX_EXPONENT_ABS = 100_000;
 
+/**
+ * The hand-over from {@link fromSmall} to the constructor. A class cannot be
+ * built from outside with private fields already set, and a value computed on
+ * the number fast path has no text to parse, so the constructor reads it from
+ * here instead.
+ */
+let pending = false;
+let pendingInt = 0;
+let pendingScale = 0;
+let pendingHint = 0;
+
+/** The right-hand operand of the operation in flight, as read by `Decimal.#operand`. */
+const operand = { int: 0, scale: 0 };
+
 export class Decimal {
-	#value: string;
+	/**
+	 * The canonical text: set when the value came as text, made on demand from
+	 * `#int` and `#scale` when it was computed on the number fast path.
+	 */
+	#text: string | undefined;
+	/** The value as `#int / 10^#scale`, canonical (no trailing zero), when `#fast`. */
+	#int = 0;
+	#scale = 0;
+	#fast = false;
 	#scaleHint: number;
 
 	constructor(value: DecimalInput, scaleHint?: number) {
+		if (pending) {
+			pending = false;
+			this.#int = pendingInt;
+			this.#scale = pendingScale;
+			this.#fast = true;
+			this.#scaleHint = pendingHint;
+			return;
+		}
 		if (value instanceof Decimal) {
-			this.#value = value.#value;
+			this.#text = value.#text;
+			this.#int = value.#int;
+			this.#scale = value.#scale;
+			this.#fast = value.#fast;
 			this.#scaleHint = scaleHint ?? value.#scaleHint;
 			assertScale(this.#scaleHint);
 			return;
 		}
-		this.#value = normalizeInput(value);
-		this.#scaleHint = scaleHint ?? inferInputScale(value, this.#value);
+		if (
+			typeof value === "string" &&
+			smallDecimalsAllowed() &&
+			fast.scan(value)
+		) {
+			this.#scaleHint = scaleHint ?? fast.out.scale;
+			assertScale(this.#scaleHint);
+			fast.strip();
+			this.#int = fast.out.int;
+			this.#scale = fast.out.scale;
+			this.#fast = true;
+			return;
+		}
+		this.#text = normalizeInput(value);
+		this.#scaleHint = scaleHint ?? inferInputScale(value, this.#text);
 		assertScale(this.#scaleHint);
+	}
+
+	get #value(): string {
+		if (this.#text === undefined) {
+			this.#text = formatDecimal(BigInt(this.#int), this.#scale);
+		}
+		return this.#text;
+	}
+
+	/**
+	 * Read `value` into `operand` when it is on the number fast path, which
+	 * is when the bounds in force allow it and it is a text of at most 15
+	 * digits or a value that is already one. Anything else is left to the
+	 * checked path, which owns the errors.
+	 */
+	static #operand(value: DecimalInput): boolean {
+		if (value instanceof Decimal) {
+			if (!value.#fast) return false;
+			operand.int = value.#int;
+			operand.scale = value.#scale;
+			return true;
+		}
+		if (typeof value !== "string" || !fast.scan(value)) return false;
+		operand.int = fast.out.int;
+		operand.scale = fast.out.scale;
+		return true;
 	}
 
 	static from(value: DecimalInput): Decimal {
@@ -186,7 +260,24 @@ export class Decimal {
 	 * empty.
 	 */
 	static sum(values: Iterable<DecimalInput>): Decimal {
-		const parts = [...values].map(normalizeInput);
+		const items = [...values];
+		if (smallDecimalsAllowed()) {
+			fast.resetTotal();
+			let fits = true;
+			for (let i = 0; i < items.length; i++) {
+				const item = items[i];
+				if (
+					item === undefined ||
+					!Decimal.#operand(item) ||
+					!fast.accumulate(operand.int, operand.scale)
+				) {
+					fits = false;
+					break;
+				}
+			}
+			if (fits) return fromTotal();
+		}
+		const parts = items.map(normalizeInput);
 		const native = tryNativeAtom();
 		return new Decimal(
 			native ? fromEngine(() => native.sum(parts)) : sumTs(parts),
@@ -205,8 +296,33 @@ export class Decimal {
 	 * portfolio nobody holds.
 	 */
 	static dot(a: Iterable<DecimalInput>, b: Iterable<DecimalInput>): Decimal {
-		const left = [...a].map(normalizeInput);
-		const right = [...b].map(normalizeInput);
+		const leftItems = [...a];
+		const rightItems = [...b];
+		if (leftItems.length === rightItems.length && smallDecimalsAllowed()) {
+			fast.resetTotal();
+			let fits = true;
+			for (let i = 0; i < leftItems.length; i++) {
+				const l = leftItems[i];
+				const r = rightItems[i];
+				if (l === undefined || r === undefined || !Decimal.#operand(l)) {
+					fits = false;
+					break;
+				}
+				const lInt = operand.int;
+				const lScale = operand.scale;
+				if (
+					!Decimal.#operand(r) ||
+					!fast.multiply(lInt, lScale, operand.int, operand.scale) ||
+					!fast.accumulate(fast.out.int, fast.out.scale)
+				) {
+					fits = false;
+					break;
+				}
+			}
+			if (fits) return fromTotal();
+		}
+		const left = leftItems.map(normalizeInput);
+		const right = rightItems.map(normalizeInput);
 		if (left.length !== right.length) {
 			throw new E_ATOM_LENGTH_MISMATCH([left.length, right.length]);
 		}
@@ -248,6 +364,14 @@ export class Decimal {
 	}
 
 	plus(other: DecimalInput): Decimal {
+		if (
+			this.#fast &&
+			smallDecimalsAllowed() &&
+			Decimal.#operand(other) &&
+			fast.add(this.#int, this.#scale, operand.int, operand.scale, false)
+		) {
+			return fromOut();
+		}
 		const b = normalizeInput(other);
 		const native = tryNativeAtom();
 		const result = native
@@ -257,6 +381,14 @@ export class Decimal {
 	}
 
 	minus(other: DecimalInput): Decimal {
+		if (
+			this.#fast &&
+			smallDecimalsAllowed() &&
+			Decimal.#operand(other) &&
+			fast.add(this.#int, this.#scale, operand.int, operand.scale, true)
+		) {
+			return fromOut();
+		}
 		const b = normalizeInput(other);
 		const native = tryNativeAtom();
 		const result = native
@@ -266,6 +398,14 @@ export class Decimal {
 	}
 
 	times(other: DecimalInput): Decimal {
+		if (
+			this.#fast &&
+			smallDecimalsAllowed() &&
+			Decimal.#operand(other) &&
+			fast.multiply(this.#int, this.#scale, operand.int, operand.scale)
+		) {
+			return fromOut();
+		}
 		const b = normalizeInput(other);
 		const native = tryNativeAtom();
 		const result = native
@@ -321,6 +461,17 @@ export class Decimal {
 	}
 
 	cmp(other: DecimalInput): -1 | 0 | 1 {
+		if (
+			this.#fast &&
+			smallDecimalsAllowed() &&
+			Decimal.#operand(other) &&
+			fast.compare(this.#int, this.#scale, operand.int, operand.scale)
+		) {
+			const sign = fast.out.int;
+			if (sign < 0) return -1;
+			if (sign > 0) return 1;
+			return 0;
+		}
 		const b = normalizeInput(other);
 		const native = tryNativeAtom();
 		const result = native
@@ -392,6 +543,11 @@ export class Decimal {
 	}
 
 	neg(): Decimal {
+		if (this.#fast) {
+			return this.#int === 0
+				? this
+				: fromSmall(-this.#int, this.#scale, this.#scale);
+		}
 		return this.isZero()
 			? this
 			: new Decimal(
@@ -402,14 +558,17 @@ export class Decimal {
 	}
 
 	isZero(): boolean {
+		if (this.#fast) return this.#int === 0;
 		return this.#value === "0";
 	}
 
 	isPositive(): boolean {
+		if (this.#fast) return this.#int > 0;
 		return this.#value !== "0" && !this.#value.startsWith("-");
 	}
 
 	isNegative(): boolean {
+		if (this.#fast) return this.#int < 0;
 		return this.#value.startsWith("-");
 	}
 
@@ -469,6 +628,13 @@ export class Decimal {
 	toScale(scale = 0, mode?: RoundMode): Decimal {
 		assertScale(scale);
 		const rounding = assertRoundMode(mode ?? defaultRoundMode());
+		if (
+			this.#fast &&
+			smallDecimalsAllowed() &&
+			fast.rescale(this.#int, this.#scale, scale, rounding)
+		) {
+			return fromOut(scale);
+		}
 		const parsed = parseDecimal(this.#value);
 		return fromIntScale(
 			roundIntScale(parsed.int, parsed.scale, scale, rounding),
@@ -484,6 +650,13 @@ export class Decimal {
 	toFixed(scale: number, mode?: RoundMode): string {
 		assertScale(scale);
 		const rounding = assertRoundMode(mode ?? defaultRoundMode());
+		if (
+			this.#fast &&
+			smallDecimalsAllowed() &&
+			fast.rescale(this.#int, this.#scale, scale, rounding)
+		) {
+			return fast.fixed(fast.out.int, fast.out.scale);
+		}
 		const parsed = parseDecimal(this.#value);
 		const roundedInt = roundIntScale(parsed.int, parsed.scale, scale, rounding);
 		const negative = roundedInt < 0n;
@@ -842,6 +1015,32 @@ function parseIntegerInput(value: string | number | bigint): bigint {
 	}
 	// The pattern leaves no fraction, so this only adds the digit bound.
 	return parseDecimal(s).int;
+}
+
+/** A fast-path value, whose scale hint is `hint`. */
+function fromSmall(int: number, scale: number, hint: number): Decimal {
+	pending = true;
+	pendingInt = int;
+	pendingScale = scale;
+	pendingHint = hint;
+	return new Decimal("0");
+}
+
+/**
+ * The result left in `fast.out`, in canonical form. Its scale hint is its own
+ * scale, as for a value read back from the engine's text, unless `hint` says
+ * which scale it was rounded to.
+ */
+function fromOut(hint?: number): Decimal {
+	fast.strip();
+	return fromSmall(fast.out.int, fast.out.scale, hint ?? fast.out.scale);
+}
+
+/** The running total of a `sum` or a `dot`. */
+function fromTotal(): Decimal {
+	fast.out.int = fast.total.int;
+	fast.out.scale = fast.total.scale;
+	return fromOut();
 }
 
 function fromIntScale(int: bigint, scale: number): Decimal {
