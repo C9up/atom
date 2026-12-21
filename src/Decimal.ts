@@ -109,8 +109,7 @@ export interface ToMinorUnitsOptions {
 }
 
 export type DecimalSafeParseResult =
-	| { success: true; value: Decimal }
-	| { success: false; error: Error };
+	{ success: true; value: Decimal } | { success: false; error: Error };
 
 export { MAX_SCALE };
 /** The largest exponent, either sign, that {@link Decimal.pow} takes. */
