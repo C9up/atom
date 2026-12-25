@@ -32,6 +32,20 @@ export type NativeAtom = typeof import("./native/generated.js");
  */
 const PACKAGE_NAME = "@c9up/atom";
 
+/** The oldest Node major the platform packages accept, their `engines.node`. */
+const MIN_NODE_MAJOR = 24;
+
+/**
+ * What to do when `node` is too old for the platform packages, or `undefined`
+ * when it is recent enough. On an older Node the package manager skips them
+ * without a word, and asking for another install would change nothing.
+ */
+function outdatedNodeFix(node: string): string | undefined {
+	return Number.parseInt(node, 10) < MIN_NODE_MAJOR
+		? `Node ${node} detected: the native binaries require Node ${MIN_NODE_MAJOR} or later, and the package manager silently skips them on an older one. Upgrade Node, then reinstall the dependencies.`
+		: undefined;
+}
+
 let native: NativeAtom | undefined;
 let loadError: unknown;
 /** What to do about a missing Node engine, once the load has been tried. */
@@ -54,7 +68,7 @@ if (isNode) {
 		const { createRequire } = await import("node:module");
 		const { dirname, join } = await import("node:path");
 		const { fileURLToPath } = await import("node:url");
-		const { arch, platform } = await import("node:process");
+		const { arch, platform, versions } = await import("node:process");
 
 		const nodeRequire = createRequire(import.meta.url);
 		const currentDir = dirname(fileURLToPath(import.meta.url));
@@ -82,9 +96,10 @@ if (isNode) {
 				}
 				const platformPackage = `${PACKAGE_NAME}-${suffix}`;
 				nodeFix =
+					outdatedNodeFix(versions.node) ??
 					`install ${platformPackage} at the exact version of ${PACKAGE_NAME}: it is the optional dependency that carries the ${suffix} binary, ` +
-					"and an install that omits optional dependencies skips it. " +
-					"In a checkout of atom, build it instead: pnpm build:napi.";
+						"and an install that omits optional dependencies skips it. " +
+						"In a checkout of atom, build it instead: pnpm build:napi.";
 				native = nodeRequire(platformPackage);
 			}
 		}
